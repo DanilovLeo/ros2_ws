@@ -1,0 +1,41 @@
+<?xml version="1.0"?>
+<!--
+  Mobile manipulator: Wild Thumper rover + scaled Puma560 arm.
+
+  * Platform: driven by ArduPilot SITL through ArduPilotPlugin (see wildthumper.urdf.xacro).
+  * Arm: driven from ROS 2 through gz_ros2_control + joint_trajectory_controller.
+  The two control loops use disjoint joint sets, so they do not conflict.
+-->
+<robot name="wildthumper_puma" xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+    <!-- Arm scale relative to the original Puma560 (0.35 => ~0.8 kg, ~0.3 m reach) -->
+    <xacro:arg name="arm_scale" default="0.35"/>
+
+    <xacro:include filename="$(find basic_robot)/models/colors.xacro"/>
+    <xacro:include filename="$(find basic_robot)/models/wildthumper.urdf.xacro"/>
+    <xacro:include filename="$(find basic_robot)/models/puma_560_arm.xacro"/>
+
+    <!-- Top plate (top_chassis_link) is a 0.38 x 0.12 x 0.025 box centred on its frame -->
+    <xacro:property name="top_plate_half_thickness" value="0.0125"/>
+    <!-- 1 mm clearance so the arm base collision does not intersect the plate -->
+    <xacro:property name="mount_clearance" value="0.001"/>
+
+    <xacro:wildthumper_base/>
+
+    <!-- Arm base fixed in the centre of the top mounting plate.
+         Shoulder (j2) lower limit -0.25 rad instead of -pi/2: below about -30 deg the
+         upper arm/forearm can fold down onto the platform. With [-0.25, pi/2] the arm
+         geometry stays >= 17 mm above the top plate for every j1, j3, j4, j5. -->
+    <xacro:puma_560_arm parent="top_chassis_link" scale="$(arg arm_scale)"
+                        j2_lower="-0.25" j2_upper="${pi/2}">
+        <origin xyz="0 0 ${top_plate_half_thickness + mount_clearance}" rpy="0 0 0"/>
+    </xacro:puma_560_arm>
+
+    <!-- ros2_control in Gazebo: controls only the joints listed in <ros2_control> (arm) -->
+    <gazebo>
+        <plugin filename="gz_ros2_control-system" name="gz_ros2_control::GazeboSimROS2ControlPlugin">
+            <parameters>$(find basic_robot)/config/wildthumper_puma_controllers.yaml</parameters>
+        </plugin>
+    </gazebo>
+
+</robot>

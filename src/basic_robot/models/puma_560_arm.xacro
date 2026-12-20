@@ -1,0 +1,320 @@
+<?xml version="1.0"?>
+<!--
+  Puma560 arm as a reusable xacro macro (based on puma_560.urdf.xacro).
+
+  Differences from puma_560.urdf.xacro:
+    * no "world" link and no virtual base_x/base_y/base_z joints:
+      the arm is attached to any parent link through a fixed joint;
+    * every length is multiplied by "scale", every mass by scale^3
+      (same material density), so inertia tensors scale consistently (~scale^5).
+      The full-size arm weighs ~18.5 kg, the Wild Thumper ~3 kg, so a full-size
+      arm would tip the platform over.
+
+  Params:
+    parent - link the arm base is fixed to
+    scale  - geometric scale factor (1.0 = original Puma560)
+    origin - pose of the arm base in the parent link frame (block param)
+    j2_lower / j2_upper - shoulder limits; narrow them when the arm is mounted
+                          on a platform so the links cannot hit it
+-->
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+    <xacro:macro name="arm_inertial_sphere" params="mass radius *origin">
+        <inertial>
+            <xacro:insert_block name="origin"/>
+            <mass value="${mass}"/>
+            <inertia ixx="${(2/5) * mass * (radius*radius)}" ixy="0.0" ixz="0.0"
+                     iyy="${(2/5) * mass * (radius*radius)}" iyz="0.0"
+                     izz="${(2/5) * mass * (radius*radius)}"/>
+        </inertial>
+    </xacro:macro>
+
+    <xacro:macro name="arm_inertial_box" params="mass length width height *origin">
+        <inertial>
+            <xacro:insert_block name="origin"/>
+            <mass value="${mass}"/>
+            <inertia ixx="${(1/12) * mass * (width*width+height*height)}" ixy="0.0" ixz="0.0"
+                     iyy="${(1/12) * mass * (length*length+height*height)}" iyz="0.0"
+                     izz="${(1/12) * mass * (length*length+width*width)}"/>
+        </inertial>
+    </xacro:macro>
+
+    <xacro:macro name="arm_inertial_cylinder" params="mass length radius *origin">
+        <inertial>
+            <xacro:insert_block name="origin"/>
+            <mass value="${mass}"/>
+            <inertia ixx="${(1/12) * mass * (3*radius*radius + length*length)}" ixy="0.0" ixz="0.0"
+                     iyy="${(1/12) * mass * (3*radius*radius + length*length)}" iyz="0.0"
+                     izz="${(1/2) * mass * (radius*radius)}"/>
+        </inertial>
+    </xacro:macro>
+
+    <xacro:macro name="arm_joint_interfaces" params="name">
+        <joint name="${name}">
+            <command_interface name="position"/>
+            <state_interface name="position">
+                <param name="initial_value">0.0</param>
+            </state_interface>
+            <state_interface name="velocity"/>
+        </joint>
+    </xacro:macro>
+
+    <xacro:macro name="puma_560_arm" params="parent scale:=1.0 j2_lower:=${-pi/2} j2_upper:=${pi/2} *origin">
+
+        <xacro:property name="s" value="${scale}"/>
+        <!-- mass scale: same density => m ~ s^3 -->
+        <xacro:property name="ms" value="${scale*scale*scale}"/>
+        <xacro:property name="mesh_scale" value="${25.4*0.001*scale}"/>
+
+        <!-- Links geometry (original values * s) -->
+        <xacro:property name="length_1" value="${0.59*s}"/>
+        <xacro:property name="radius_1" value="${0.08*s}"/>
+        <xacro:property name="length_2" value="${0.25*s}"/>
+        <xacro:property name="radius_2" value="${0.07*s}"/>
+        <xacro:property name="length_3_1" value="${0.12*s}"/>
+        <xacro:property name="radius_3_1" value="${0.21*s}"/>
+        <xacro:property name="length_3_2" value="${0.43*s}"/>
+        <xacro:property name="width_3_2" value="${0.1*s}"/>
+        <xacro:property name="height_3_2" value="${0.14*s}"/>
+        <xacro:property name="length_3_3" value="${0.1*s}"/>
+        <xacro:property name="radius_3_3" value="${0.07*s}"/>
+        <xacro:property name="length_4" value="${0.5*s}"/>
+        <xacro:property name="width_4" value="${0.06*s}"/>
+        <xacro:property name="height_4" value="${0.12*s}"/>
+        <xacro:property name="radius_5" value="${0.06*s}"/>
+        <xacro:property name="length_6" value="${0.02*s}"/>
+        <xacro:property name="radius_6" value="${0.03*s}"/>
+        <xacro:property name="length_7" value="${0.02*s}"/>
+        <xacro:property name="radius_7" value="${0.03*s}"/>
+
+        <!-- DH parameters (original values * s) -->
+        <xacro:property name="d_1" value="${0.6718*s}"/>
+        <xacro:property name="d_2" value="${0.1501*s}"/>
+        <xacro:property name="d_4" value="${0.4331*s}"/>
+        <xacro:property name="d_6" value="${0.0558*s}"/>
+        <xacro:property name="a_2" value="${0.4318*s}"/>
+        <xacro:property name="a_3" value="${0.0406*s}"/>
+
+        <!-- Arm base is rigidly mounted on the parent link -->
+        <joint name="arm_mount_joint" type="fixed">
+            <parent link="${parent}"/>
+            <child link="link1"/>
+            <xacro:insert_block name="origin"/>
+        </joint>
+
+        <!-- Waist / Pedestal -->
+        <link name="link1">
+            <visual>
+                <origin rpy="0 0 ${pi/2}"/>
+                <geometry>
+                    <mesh filename="package://basic_robot/meshes/puma_link1.stl" scale="${mesh_scale} ${mesh_scale} ${mesh_scale}"/>
+                </geometry>
+                <material name="green"/>
+            </visual>
+            <collision>
+                <origin xyz="0 0 ${length_1/2}" rpy="0 0 ${pi/2}"/>
+                <geometry>
+                    <cylinder radius="${radius_1}" length="${length_1}"/>
+                </geometry>
+            </collision>
+            <xacro:arm_inertial_cylinder mass="${8.0*ms}" length="${length_1}" radius="${radius_1}">
+                <origin xyz="0 0 ${length_1/2}" rpy="0 0 ${pi/2}"/>
+            </xacro:arm_inertial_cylinder>
+        </link>
+
+        <joint name="j1" type="revolute">
+            <parent link="link1"/>
+            <child link="link2"/>
+            <origin xyz="0 0 ${d_1}" rpy="${pi/2} 0 0"/>
+            <axis xyz="0 1 0"/>
+            <limit effort="100.0" lower="${-pi}" upper="${pi}" velocity="1.0"/>
+            <dynamics damping="0.1" friction="0.0"/>
+        </joint>
+
+        <link name="link2">
+            <visual>
+                <origin xyz="0 0 ${-0.1*s}" rpy="0 0 0"/>
+                <geometry>
+                    <mesh filename="package://basic_robot/meshes/puma_link2.stl" scale="${mesh_scale} ${mesh_scale} ${mesh_scale}"/>
+                </geometry>
+                <material name="red"/>
+            </visual>
+            <collision>
+                <origin xyz="0 0 ${length_2/2-0.09*s}" rpy="0 0 0"/>
+                <geometry>
+                    <cylinder radius="${radius_2}" length="${length_2}"/>
+                </geometry>
+            </collision>
+            <xacro:arm_inertial_cylinder mass="${4.5*ms}" length="${length_2}" radius="${radius_2}">
+                <origin xyz="0 0 ${length_2/2-0.09*s}" rpy="0 0 0"/>
+            </xacro:arm_inertial_cylinder>
+        </link>
+
+        <joint name="j2" type="revolute">
+            <parent link="link2"/>
+            <child link="link3"/>
+            <origin xyz="0 0 ${d_2}" rpy="0 0 0"/>
+            <axis xyz="0 0 1"/>
+            <limit effort="100.0" lower="${j2_lower}" upper="${j2_upper}" velocity="1.0"/>
+            <dynamics damping="0.1" friction="0.0"/>
+        </joint>
+
+        <link name="link3">
+            <visual>
+                <origin xyz="0 0 ${0.0435*s}"/>
+                <geometry>
+                    <mesh filename="package://basic_robot/meshes/puma_link3.stl" scale="${mesh_scale} ${mesh_scale} ${mesh_scale}"/>
+                </geometry>
+                <material name="blue"/>
+            </visual>
+            <collision>
+                <origin xyz="0 0 ${length_3_1/2+0.03*s}" rpy="0 0 0"/>
+                <geometry>
+                    <cylinder radius="${radius_3_1}" length="${length_3_1}"/>
+                </geometry>
+            </collision>
+            <collision>
+                <origin xyz="${length_3_2/2} 0 ${width_3_2/2+0.04*s}" rpy="0 0 0"/>
+                <geometry>
+                    <box size="${length_3_2} ${height_3_2} ${width_3_2}"/>
+                </geometry>
+            </collision>
+            <collision>
+                <origin xyz="${a_2} 0 ${length_3_3/2+0.04*s}" rpy="0 0 0"/>
+                <geometry>
+                    <cylinder radius="${radius_3_3}" length="${length_3_3}"/>
+                </geometry>
+            </collision>
+            <xacro:arm_inertial_cylinder mass="${2.5*ms}" length="${length_3_1}" radius="${radius_3_1}">
+                <origin xyz="0 0 ${length_3_1/2+0.03*s}" rpy="0 0 0"/>
+            </xacro:arm_inertial_cylinder>
+        </link>
+
+        <joint name="j3" type="revolute">
+            <parent link="link3"/>
+            <child link="link4"/>
+            <origin xyz="${a_2} 0 ${a_3}" rpy="0 0 ${-pi/2}"/>
+            <axis xyz="0 0 1"/>
+            <limit effort="100.0" lower="${-pi/2}" upper="${pi/2}" velocity="1.0"/>
+            <dynamics damping="0.1" friction="0.0"/>
+        </joint>
+
+        <link name="link4">
+            <visual>
+                <origin xyz="0 0 ${-a_3}" rpy="0 0 0"/>
+                <geometry>
+                    <mesh filename="package://basic_robot/meshes/puma_link4.stl" scale="${mesh_scale} ${mesh_scale} ${mesh_scale}"/>
+                </geometry>
+                <material name="green"/>
+            </visual>
+            <collision>
+                <origin xyz="${length_4/2-0.136*s} 0 ${-a_3}" rpy="0 0 0"/>
+                <geometry>
+                    <box size="${length_4} ${height_4} ${width_4}"/>
+                </geometry>
+            </collision>
+            <xacro:arm_inertial_box mass="${2.5*ms}" length="${length_4}" width="${width_4}" height="${height_4}">
+                <origin xyz="${length_4/2-0.136*s} 0 ${-a_3}" rpy="0 0 0"/>
+            </xacro:arm_inertial_box>
+        </link>
+
+        <joint name="j4" type="revolute">
+            <parent link="link4"/>
+            <child link="link5"/>
+            <origin xyz="${d_4-0.071*s} 0 ${-a_3}" rpy="${pi/2} 0 ${pi/2}"/>
+            <axis xyz="0 0 1"/>
+            <limit effort="100.0" lower="${-pi/2}" upper="${pi/2}" velocity="1.0"/>
+            <dynamics damping="0.1" friction="0.0"/>
+        </joint>
+
+        <link name="link5">
+            <visual>
+                <origin xyz="0 0 0" rpy="0 0 ${pi/2}"/>
+                <geometry>
+                    <mesh filename="package://basic_robot/meshes/puma_link5.stl" scale="${mesh_scale} ${mesh_scale} ${mesh_scale}"/>
+                </geometry>
+                <material name="red"/>
+            </visual>
+            <collision>
+                <origin xyz="0 0 ${0.066*s}" rpy="0 0 0"/>
+                <geometry>
+                    <sphere radius="${radius_5}"/>
+                </geometry>
+            </collision>
+            <xacro:arm_inertial_sphere mass="${0.6*ms}" radius="${radius_5}">
+                <origin xyz="0 0 ${0.066*s}" rpy="0 0 0"/>
+            </xacro:arm_inertial_sphere>
+        </link>
+
+        <joint name="j5" type="revolute">
+            <parent link="link5"/>
+            <child link="link6"/>
+            <origin xyz="0 0 ${0.071*s}" rpy="${pi/2} 0 0"/>
+            <axis xyz="0 0 1"/>
+            <limit effort="100.0" lower="${-pi/2}" upper="${pi/2}" velocity="1.0"/>
+            <dynamics damping="0.1" friction="0.0"/>
+        </joint>
+
+        <link name="link6">
+            <visual>
+                <origin xyz="0 0 0" rpy="${pi} 0 ${pi/2}"/>
+                <geometry>
+                    <mesh filename="package://basic_robot/meshes/puma_link6.stl" scale="${mesh_scale} ${mesh_scale} ${mesh_scale}"/>
+                </geometry>
+                <material name="green"/>
+            </visual>
+            <collision>
+                <origin xyz="0 0 0" rpy="0 0 0"/>
+                <geometry>
+                    <cylinder radius="${radius_6}" length="${length_6}"/>
+                </geometry>
+            </collision>
+            <xacro:arm_inertial_cylinder mass="${0.3*ms}" length="${length_6}" radius="${radius_6}">
+                <origin xyz="0 0 0" rpy="0 0 0"/>
+            </xacro:arm_inertial_cylinder>
+        </link>
+
+        <joint name="j6" type="revolute">
+            <parent link="link6"/>
+            <child link="link7"/>
+            <origin xyz="0 ${d_6} 0" rpy="${-pi/2} 0 0"/>
+            <axis xyz="0 0 1"/>
+            <limit effort="100.0" lower="${-pi/2}" upper="${pi/2}" velocity="1.0"/>
+            <dynamics damping="0.1" friction="0.0"/>
+        </joint>
+
+        <link name="link7">
+            <visual>
+                <origin xyz="0 0 ${-0.010*s}" rpy="0 0 0"/>
+                <geometry>
+                    <mesh filename="package://basic_robot/meshes/puma_link7.stl" scale="${mesh_scale} ${mesh_scale} ${mesh_scale}"/>
+                </geometry>
+                <material name="blue"/>
+            </visual>
+            <collision>
+                <origin xyz="0 0 ${length_7/2}" rpy="0 0 0"/>
+                <geometry>
+                    <cylinder radius="${radius_7}" length="${length_7}"/>
+                </geometry>
+            </collision>
+            <xacro:arm_inertial_cylinder mass="${0.1*ms}" length="${length_7}" radius="${radius_7}">
+                <origin xyz="0 0 ${length_7/2}" rpy="0 0 0"/>
+            </xacro:arm_inertial_cylinder>
+        </link>
+
+        <!-- ros2_control: only the arm joints. The wheels stay with ArduPilotPlugin. -->
+        <ros2_control name="ArmGazeboSystem" type="system">
+            <hardware>
+                <plugin>gz_ros2_control/GazeboSimSystem</plugin>
+            </hardware>
+            <xacro:arm_joint_interfaces name="j1"/>
+            <xacro:arm_joint_interfaces name="j2"/>
+            <xacro:arm_joint_interfaces name="j3"/>
+            <xacro:arm_joint_interfaces name="j4"/>
+            <xacro:arm_joint_interfaces name="j5"/>
+            <xacro:arm_joint_interfaces name="j6"/>
+        </ros2_control>
+
+    </xacro:macro>
+
+</robot>
